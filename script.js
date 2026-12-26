@@ -1,145 +1,252 @@
-const $=(s,e=document)=>e.querySelector(s), $$=(s,e=document)=>[...e.querySelectorAll(s)], M=$('main');
-const SHAPES=['0,0 1,0 1,1 0,1','0,0 1,0 2,0','0,1 1,1 2,1 2,0','0,0 1,0 2,0 2,1','0,1 1,1 1,0 2,0','0,0 1,0 1,1 2,1'].map(s=>s.split(' ').map(p=>p.split(',').map(Number)));
-const STOP={8:6,9:5,10:4,11:1}, PTS=[0,1,3,5,8,12,16,20,24], points=n=>n>8?24+4*(n-8):PTS[n], roll=()=>1+Math.random()*6|0;
-const path=s=>s.split(' ').map(p=>p.split(',').map(Number));
-const turn=(p,t)=>{for(let i=0;i<t;i++){p=p.map(([x,y])=>[-y,x])}const mx=Math.min(...p.map(a=>a[0])),my=Math.min(...p.map(a=>a[1]));return p.map(([x,y])=>[x-mx,y-my])};
-const key=(a,b)=>[a+'',b+''].sort().join('|');
-const edges=p=>p.slice(1).map((b,i)=>key(p[i],b));
-const sq=(x,y)=>[key([x,y],[x+1,y]),key([x,y+1],[x+1,y+1]),key([x,y],[x,y+1]),key([x+1,y],[x+1,y+1])];
-const bkey=s=>{const[d,x,y]=s.split(' ');return key([+x,+y],d=='h'?[+x+1,+y]:[+x,+y+1])};
-const BIG={w:7,h:8,sheep:path('1,0 6,0 0,1 5,1 3,2 6,2 1,3 0,4 4,4 6,5 0,6 3,6 6,7'),bush:['v 4 0','h 5 1','h 4 2','v 1 2','v 6 3','h 3 5','v 0 5','h 5 7']};
-const SMALL={w:3,h:3,sheep:path('1,0 0,1 2,2'),bush:['h 2 1']}, TWO={w:2,h:2,sheep:path('1,0 0,1')};
-/* drawings */
-const sheep=(x,y,c='')=>`<g transform="translate(${x*50+25} ${y*50+25})"><g class="${c}" stroke="#17323a" stroke-width="1.5"><path fill="#fff" d="M-13-8q3-9 12-5 8-6 13 3 9 2 4 11 3 9-9 9-7 7-13 0-12 2-9-8-7-7 2-10z"/><path stroke-width="4" d="M-8 9v9M4 9v9"/><ellipse fill="#17323a" cx="11" cy="-1" rx="8" ry="7"/><path stroke="#fff" stroke-width="2.5" stroke-linecap="round" d="M9-2h.1M14-2h.1"/></g></g>`;
-const bush=k=>{const[a,b]=k.split('|').map(s=>s.split(',').map(Number)),x=(a[0]+b[0])*25,y=(a[1]+b[1])*25;return `<g fill="#4a8240" stroke="#17323a"><circle cx="${x}" cy="${y-5}" r="6"/><circle cx="${x-5}" cy="${y+3}" r="6"/><circle cx="${x+5}" cy="${y+3}" r="6"/><circle cx="${x}" cy="${y+1}" r="4" fill="#93bb57"/></g>`};
-const line=(p,col='#066478',c='')=>`<g fill="#17323a"><polyline class="${c}" pathLength="1" points="${p.map(a=>a[0]*50+','+a[1]*50)}" fill="none" stroke="${col}" stroke-width="5"/>${p.map(a=>`<circle cx="${a[0]*50}" cy="${a[1]*50}" r="5"/>`).join('')}</g>`;
-const icon=(n,t=0)=>{const p=turn(SHAPES[n],t);return `<svg viewBox="-8 -8 116 116" width="64" height="64" aria-label="Fence ${n+1}">${line(p)}</svg>`};
-const wolf='<svg class="wolf" viewBox="0 0 80 70" aria-label="Wolf"><path fill="#6b7d87" stroke="#1F3F52" stroke-width="3" d="M8 4l18 18q14-6 28 0L72 4l-4 34-28 30-28-30z"/><path stroke="#1F3F52" stroke-width="7" stroke-linecap="round" d="M27 36h.1M53 36h.1M40 62h.1"/></svg>';
-/* 3D die */
-const PIPS=[[5],[1,9],[1,5,9],[1,3,7,9],[1,3,5,7,9],[1,3,4,6,7,9]], FACE=[[0,0],[0,-90],[-90,0],[90,0],[0,90],[0,180]];
-function Die(el){
- el.innerHTML=`<div class="scene"><div class="tilt"><div class="cube">${PIPS.map((p,i)=>`<div class="face f${i+1}">${p.map(k=>`<i style="grid-area:${Math.ceil(k/3)}/${(k-1)%3+1}"></i>`).join('')}</div>`).join('')}</div></div></div><button class="btn alt" disabled>Roll</button>`;
- const cube=$('.cube',el),btn=$('button',el);let turns=0;
- return{off(){btn.disabled=true},hide(){btn.hidden=true},
-  on(done,fixed){btn.disabled=false;btn.onclick=()=>{btn.disabled=true;const n=fixed||roll(),[x,y]=FACE[n-1];turns++;
-   cube.style.transform=`rotateX(${x+turns*720}deg) rotateY(${y+turns*360}deg)`;
-   setTimeout(()=>{if(!el.isConnected)return;cube.setAttribute('aria-label','Rolled '+n);done(n)},matchMedia('(prefers-reduced-motion:reduce)').matches?0:1200)}}}}
-/* board: state, rules, drag */
-function Board(el,cfg,onChange){
- const B={fences:[],n:null,t:0,x:0,y:0,sheep:(cfg.sheep||[]).map(a=>[...a]),bush:(cfg.bush||[]).map(bkey),pre:(cfg.pre||[]).map(path),w:cfg.w,h:cfg.h};
- el.innerHTML=`<svg class="field" tabindex="0" viewBox="-14 -14 ${B.w*50+28} ${B.h*50+28}" aria-label="Field. Arrow keys move, R turns, Enter places."></svg><div class="mid"><button class="btn">Turn</button><button class="btn alt">Place fence</button></div>`;
- const svg=$('svg',el),[tb,pb]=$$('button',el);
- const all=()=>[...B.pre,...B.fences];
- const ok=p=>{const used=new Set(all().flatMap(edges)),mid=new Set(all().flatMap(f=>f.slice(1,-1).map(String)));return p.every(([x,y])=>x>=0&&y>=0&&x<=B.w&&y<=B.h)&&edges(p).every(e=>!used.has(e)&&!B.bush.includes(e))&&!p.slice(1,-1).some(a=>mid.has(a+''))};
- const cur=()=>turn(SHAPES[B.n],B.t).map(([x,y])=>[x+B.x,y+B.y]);
- const clamp=()=>{const s=turn(SHAPES[B.n],B.t);B.x=Math.max(0,Math.min(B.x,B.w-Math.max(...s.map(a=>a[0]))));B.y=Math.max(0,Math.min(B.y,B.h-Math.max(...s.map(a=>a[1]))))};
- B.safe=()=>{const u=new Set(all().flatMap(edges));return B.sheep.filter(([x,y])=>sq(x,y).every(e=>u.has(e)))};
- B.fits=n=>[0,1,2,3].some(t=>{for(let x=0;x<=B.w;x++)for(let y=0;y<=B.h;y++)if(ok(turn(SHAPES[n],t).map(([a,b])=>[a+x,b+y])))return true;return false});
- B.draw=(fresh)=>{const safe=B.safe().map(String);let s=`<rect x="-10" y="-10" width="${B.w*50+20}" height="${B.h*50+20}" rx="8" fill="#eaf5dc"/>`;
-  for(let x=0;x<=B.w;x++)s+=`<path d="M${x*50} 0V${B.h*50}" stroke="#bfd3cc"/>`;for(let y=0;y<=B.h;y++)s+=`<path d="M0 ${y*50}H${B.w*50}" stroke="#bfd3cc"/>`;
-  for(let x=0;x<=B.w;x++)for(let y=0;y<=B.h;y++)s+=`<circle cx="${x*50}" cy="${y*50}" r="2.5" fill="#47707a"/>`;
-  (B.lit||[]).forEach(([x,y])=>s+=`<rect x="${x*50+2}" y="${y*50+2}" width="46" height="46" rx="6" fill="#ffd54a"/>`);
-  B.sheep.forEach(a=>s+=sheep(...a,(B.lit?a+''==B.lit[B.lit.length-1]+'':safe.includes(a+''))?'safe':''));B.bush.forEach(k=>s+=bush(k));
-  B.pre.forEach(f=>s+=line(f,'#bd4a22'));B.fences.forEach((f,i)=>s+=line(f,'#066478',fresh&&i==B.fences.length-1?'draw':''));
-  if(B.n!=null)s+=`<g opacity=".65">${line(cur(),ok(cur())?'#2a9d55':'#d33')}</g>`;
-  svg.innerHTML=s;tb.disabled=pb.disabled=B.n==null};
- B.set=n=>{B.n=n;B.t=0;if(n!=null)clamp();B.draw()};
- const spin=()=>{if(B.n!=null){B.t=(B.t+1)%4;clamp();B.draw()}};
- const place=()=>{if(B.n==null)return;if(!ok(cur())){svg.classList.remove('shake');void svg.offsetWidth;svg.classList.add('shake');return onChange(B,'bad')}B.fences.push(cur());B.n=null;B.draw(true);onChange(B,'placed')};
- const move=e=>{if(B.n==null)return;const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse()),s=turn(SHAPES[B.n],B.t);B.x=Math.round(p.x/50-Math.max(...s.map(a=>a[0]))/2);B.y=Math.round(p.y/50-Math.max(...s.map(a=>a[1]))/2);clamp();B.draw()};
- svg.onpointerdown=e=>{if(cfg.tap&&cfg.tap(new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse()),B)!==false)return;svg.setPointerCapture(e.pointerId);move(e)};
- svg.onpointermove=e=>{if(svg.hasPointerCapture(e.pointerId))move(e)};
- svg.onkeydown=e=>{const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(d&&B.n!=null){e.preventDefault();B.x+=d[0];B.y+=d[1];clamp();B.draw()}else if(e.key=='r'||e.key=='R')spin();else if(e.key=='Enter'){e.preventDefault();place()}};
- tb.onclick=spin;pb.onclick=place;B.draw();return B}
-/* own field: grid size n -> [sheep, bushes]. Edit these numbers to change them. */
-const FIELD={3:[3,1],4:[5,2],5:[7,2],6:[10,3],7:[13,4],8:[15,5]};
-const BAD='That does not fit. Turn it or try another spot. No crossing, retracing or bushes.';
-/* pages */
-const TABS=[['home','Home'],['learn','Learn'],['lab','Try It Lab'],['missions','Missions'],['quiz','Puzzles & Practice'],['downloads','Downloads']];
+const $ = (s, e = document) => e.querySelector(s);
+const G = s => s.split(' ').map(r => [...r].map(Number));
+const A = G('2212 3332 1214 4130'), B = G('23112 42122 33323 24141 14330'), C = G('533244 334424 141242 341323 432444 235230'), P = G('1231 3112 3213 2330'), Q = G('21343 11212 41123 41324 33430');
+const N = ['Up', 'Right', 'Down', 'Left'], D = [[-1, 0], [0, 1], [1, 0], [0, -1]];
+const arrow = d => `<svg viewBox="0 0 24 24" style="transform:rotate(${d * 90}deg)" aria-hidden="true"><path d="M12 3 4 13h5v8h6v-8h5z" fill="currentColor"/></svg>`;
+const bot = d => `<svg viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${d * 90}deg);color:#1F3F52"><path d="M12 1l5 6H7z" fill="#B3411A"/><rect x="4" y="8" width="16" height="14" rx="4" fill="currentColor"/><circle cx="9" cy="13" r="2" fill="#fff"/><circle cx="15" cy="13" r="2" fill="#fff"/></svg>`;
+let S = { p: {}, t: {} }; try { S = JSON.parse(localStorage.np) || S } catch (e) { }
+const save = () => { try { localStorage.np = JSON.stringify(S) } catch (e) { } };
+const pop = (h, t) => { const d = $('#pop'); $('h2', d).textContent = h; $('p', d).textContent = t; if (!d.open) d.showModal() };
+const el = (box, html = '') => { const e = document.createElement('div'); e.innerHTML = html; box.append(e); return e };
+const click = (e, f) => e.onclick = ev => { const b = ev.target.closest('[data-a]'); if (!b) return; const { a, v } = b.dataset; f(a, v, b); if (!b.isConnected) e.querySelector(`[data-a="${a}"][data-v="${v}"]`)?.focus({ preventScroll: true }) };
+const btn = (a, label, v = '', x = '') => `<button data-a="${a}" data-v="${v}" ${x}>${label}</button>`;
+const say = (e, t) => $('.msg', e).textContent = t;
+const grid = (n, f) => `<div class="grid" style="--n:${n}">${Array.from({ length: n * n }, (_, i) => { const [h, c = ''] = f(i); return `<button class="cell ${c}" data-a="cell" data-v="${i}" data-drop="${i}" aria-label="Row ${(i / n | 0) + 1} column ${i % n + 1} ${h.replace(/<[^>]*>/g, ' ')}">${h}</button>` }).join('')}</div>`;
+const step1 = (i, d, k, n) => { const r = (i / n | 0) + D[d][0] * k, c = i % n + D[d][1] * k; return r < 0 || c < 0 || r >= n || c >= n ? -1 : r * n + c };
+
+/* drag: drop sends a click with the target square; a plain tap clicks the button */
+let dragged = false;
+addEventListener('pointerdown', e => {
+    const s = e.target.closest('[data-drag]'); if (!s) return; const x = e.clientX, y = e.clientY; let g;
+    const mv = m => { if (!g && Math.hypot(m.clientX - x, m.clientY - y) > 8) { g = s.cloneNode(true); g.className = 'ghost btn'; document.body.append(g) } if (g) { g.style.left = m.clientX + 'px'; g.style.top = m.clientY + 'px' } };
+    const up = u => {
+        removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); if (!g) return; g.remove(); dragged = true; setTimeout(() => dragged = false, 50);
+        const t = u.type == 'pointerup' && document.elementFromPoint(u.clientX, u.clientY)?.closest('[data-drop]'); if (t && s.ondropped) s.ondropped(t.dataset.drop)
+    };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up)
+});
+addEventListener('click', e => { if (dragged) { e.stopPropagation(); e.preventDefault() } }, true);
+const drags = (e, f) => e.querySelectorAll('[data-drag]').forEach(s => s.ondropped = t => f(s.dataset.drag, +t));
+
+/* hopping: a flying copy of the robot jumps square by square while the real one is hidden */
+const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+function hop(gr, from, to, d, after = () => { }) {
+    const c = gr.querySelectorAll('.cell'), n = Math.round(Math.sqrt(c.length)), a = c[from], z = c[to], k = Math.abs((to / n | 0) - (from / n | 0)) + Math.abs(to % n - from % n);
+    if (calm() || !k) return after();
+    const real = z.querySelector('svg'), g = document.createElement('div'); g.className = 'hopper'; g.innerHTML = bot(d);
+    Object.assign(g.style, { left: a.offsetLeft + 'px', top: a.offsetTop + 'px', width: a.offsetWidth + 'px', height: a.offsetHeight + 'px' }); gr.append(g);
+    if (real) real.style.visibility = 'hidden'; z.classList.add('landing');
+    const dx = (z.offsetLeft - a.offsetLeft) / k, dy = (z.offsetTop - a.offsetTop) / k, at = (i, up = 0, sc = '1,1') => `translate(${dx * i}px,${dy * i - up}px) scale(${sc})`, fr = [{ transform: at(0) }];
+    for (let i = 0; i < k; i++)fr.push({ transform: at(i + .5, a.offsetHeight * .45, '1.5,1.5') }, { transform: at(i + 1, 0, '1.2,.8') }, { transform: at(i + 1) });
+    const ms = k * 380; g.animate(fr, { duration: ms, easing: 'ease-in-out', fill: 'forwards' });
+    setTimeout(() => { g.remove(); if (real) real.style.visibility = ''; z.classList.remove('landing'); if (gr.isConnected) after() }, ms)
+}
+
+/* trail: a line through every landing square; the newest part draws itself */
+function trailSvg(n, path, fresh) {
+    const p = i => [(i % n + .5) * 100 / n, ((i / n | 0) + .5) * 100 / n];
+    return `<svg class="trail" viewBox="0 0 100 100" aria-hidden="true" style="--w:${12 / n}">${path.slice(1).map((t, i) => { const [x, y] = p(path[i]), [u, v] = p(t), last = fresh && i == path.length - 2; return `<line x1="${x}" y1="${y}" x2="${u}" y2="${v}" pathLength="1" ${last ? `class="fresh" style="animation-duration:${(Math.abs(x - u) + Math.abs(y - v)) * n / 100 * 380}ms"` : ''}/>` }).join('')}${path.map(i => `<circle cx="${p(i)[0]}" cy="${p(i)[1]}" r="${14 / n}"/>`).join('')}</svg>`
+}
+
+function confetti() {
+    if (calm()) return; const d = $('#pop'), box = el(d.open ? d : document.body); box.className = 'confetti';
+    for (let i = 0; i < 140; i++) {
+        const c = el(box); c.style.left = Math.random() * 100 + 'vw'; c.style.background = ['#3A9BB8', '#B3411A', '#F2C14E', '#5BA85A', '#8E5BB5'][i % 5];
+        c.animate([{ transform: 'translateY(-10vh) rotate(0)' }, { transform: `translate(${Math.random() * 160 - 80}px,110vh) rotate(${Math.random() * 1000}deg)` }], { duration: 1800 + Math.random() * 1800, delay: Math.random() * 600, fill: 'both', easing: 'ease-in' })
+    }
+    setTimeout(() => box.remove(), 4300)
+}
+
+/* random solvable n x n maze: walk a route from START to END first, then fill the other squares */
+function randomMaze(n) {
+    const max = Math.min(5, n - 1), rnd = a => a[Math.random() * a.length | 0];
+    for (; ;) {
+        const f = Array.from({ length: n * n }, () => 1 + (Math.random() * max | 0)), used = [0]; let at = 0;
+        while (at != n * n - 1) {
+            const opts = []; for (let d = 0; d < 4; d++)for (let k = 1; k <= max; k++) { const t = step1(at, d, k, n); if (t >= 0 && !used.includes(t)) opts.push([t, k]) }
+            if (!opts.length) break; const [t, k] = rnd(opts); f[at] = k; at = t; used.push(t)
+        }
+        if (at == n * n - 1 && used.length > n) { f[at] = 0; return Array.from({ length: n }, (_, r) => f.slice(r * n, r * n + n)) }
+    }
+}
+
+/* free hopping */
+function walker(box, g, o = {}) {
+    const n = g.length, f = g.flat(), e = el(box); let path = [0], guess, note = '', face = 2, busy = false, fresh = false;
+    const here = () => path.at(-1), dest = d => step1(here(), d, f[here()], n), legal = () => [0, 1, 2, 3].filter(d => f[here()] && dest(d) >= 0 && !path.includes(dest(d)));
+    function draw() {
+        const k = f[here()]; e.innerHTML = `<div class="big" aria-live="polite">${k ? 'Move ' + k : 'END reached'}</div>` + grid(n, i => [`${i == here() ? `<span data-drag="bot">${bot(face)}</span>` : ''}<b>${f[i]}</b><small>${i == guess ? 'My guess' : i == 0 ? 'START' : !f[i] ? 'END' : path.includes(i) && i != here() ? path.indexOf(i) : ''}</small>`, i == here() ? 'here' : path.includes(i) ? 'seen' : '']) +
+            `<div class="row">${[3, 0, 2, 1].map(d => btn('go', arrow(d) + N[d], d)).join('')}</div><div class="row">${btn('undo', 'Undo last move', '', path.length < 2 ? 'disabled' : '')}${btn('clear', 'Clear')}</div><p class="msg" role="status">${note}</p>`; if (o.trail) $('.grid', e).insertAdjacentHTML('beforeend', trailSvg(n, path, fresh)); fresh = false; drags(e, (_, t) => to(t))
+    }
+    /* Stuck is only announced when the child tries to move on from the dead end */
+    const stuck = () => { if (!f[here()] || legal().length) return false; pop('Stuck', 'There is no legal move from here. Press Undo last move and try another way.'); return true };
+    function go(d) {
+        if (busy || !f[here()] || stuck()) return; const from = here(), t = dest(d), k = f[from];
+        if (t < 0) note = `${N[d]} ${k} leaves the grid. Try another direction.`; else if (path.includes(t)) note = 'You have been on that square. Try another way.';
+        else { note = `You moved ${N[d].toLowerCase()} ${k}.` + (guess != null ? (guess == t ? ' Your guess was right.' : ' You landed away from your guess.') : ''); path.push(t); guess = null; face = d; busy = fresh = true }
+        draw(); if (!busy) return; hop($('.grid', e), from, t, d, () => { busy = false; if (!f[t]) { pop('You reached END', `It took ${path.length - 1} moves.`); o.done?.() } o.move?.(path, legal().length) })
+    }
+    function to(t) { if (busy || stuck()) return; const d = [0, 1, 2, 3].find(d => dest(d) == t); if (d != null) go(d); else { note = `That square is not exactly ${f[here()]} away in a straight line.`; draw() } }
+    click(e, (a, v) => {
+        if (busy) return; if (a == 'go') go(+v); else if (a == 'cell') { if (o.predict && guess != +v) { guess = +v; note = 'Guess marked. Now press a direction.'; draw() } else to(+v) }
+        else if (a == 'undo') { path.pop(); guess = null; note = 'Back one move.'; draw(); o.undo?.() } else { path = [0]; guess = null; note = 'Cleared. You are at START.'; draw() }
+    }); draw()
+}
+
+/* programming: one line per move */
+function coder(box, g, o) {
+    const n = g.length, f = g.flat(), fx = o.fixed || [], e = el(box); let lines = [...fx, ''], sel = fx.length, face = o.face ?? null, trail = [0], dir, busy = false, note = 'Tap or drag F and R into the highlighted line.';
+    const reset = () => { trail = [0]; dir = face }; reset();
+    function draw() {
+        const pos = trail.at(-1); e.innerHTML = (o.lockFace ? `<p class="hand">Start facing ${N[face]}</p>` : `<div class="row"><b>At START, face:</b>${N.map((x, d) => btn('face', arrow(d) + x, d, `aria-pressed="${face == d}"`)).join('')}</div>`) +
+            `<div class="two"><div><b>Number grid</b>${grid(n, i => [`<b>${f[i]}</b><small>${i == 0 ? 'START' : !f[i] ? 'END' : ''}</small>`, i == pos ? 'here' : ''])}</div><div><b>Blank test grid</b>${grid(n, i => { const k = trail.indexOf(i); return [i == pos && dir != null ? bot(dir) : k > 0 ? String(k) : i == 0 ? '<small>START</small>' : i == n * n - 1 ? '<small>END</small>' : '', trail.includes(i) ? 'seen' : ''] })}</div></div>` +
+            lines.map((l, i) => `<div class="line ${i == sel ? 'sel' : ''}" data-drop="${i}">${btn('sel', 'Line ' + (i + 1), i, i < fx.length ? 'disabled' : '')}<b>${[...l].join(' ') || 'empty'}</b>${i < fx.length ? '' : btn('del', 'Remove line', i)}</div>`).join('') +
+            `<div class="row">${['F', 'R'].map(c => btn('add', 'Add ' + c, c, `data-drag="${c}"`)).join('')}${btn('back', 'Remove last letter')}${btn('line', 'Add line')}${btn('clear', 'Clear')}</div><div class="row">${btn('run', 'Run next line', '', 'class="alt"')}${btn('reset', 'Reset robot')}</div><p class="msg" role="status">${note}</p>`; drags(e, (c, t) => add(c, t))
+    }
+    function add(c, i = sel) { if (i < fx.length) return; if (lines[i] == null) return; lines[i] += c; sel = i; reset(); note = `Added ${c} to line ${i + 1}.`; draw() }
+    function run() {
+        const k = trail.length - 1, pos = trail.at(-1), l = lines[k], need = f[pos]; let err;
+        if (face == null) err = 'Choose which way the robot faces at START.'; else if (!need) return; else if (!l) err = `Line ${k + 1} is empty. Add R to turn, then ${need} F.`;
+        else {
+            const m = l.match(/^(R*)(F+)$/), d = (dir + (m ? m[1].length : 0)) % 4, t = m ? step1(pos, d, m[2].length, n) : -1;
+            if (!m) err = 'Turn first, then walk. Put every R before the F letters. Each line needs an F.'; else if (m[2].length != need) err = `You stand on ${need}, so the line needs ${need} F. It has ${m[2].length}.`;
+            else if (t < 0) err = 'The robot leaves the grid. Check the turns.'; else if (trail.includes(t)) err = 'That square was used already. Choose a different move.';
+            else if (o.want && l != o.want[k]) err = 'That is a legal move, but not the route on the worked example. Check page 4’s path: down, up, across, down.';
+            else { trail.push(t); dir = d; note = `Line ${k + 1}: the robot faces ${N[d]} and lands on ${f[t]}.` }
+        }
+        if (err) { note = err; draw(); pop('Not yet', err); return } draw(); busy = true; hop(e.querySelectorAll('.grid')[1], pos, trail.at(-1), dir, () => { busy = false; if (!f[trail.at(-1)]) o.done(lines.slice(0, trail.length - 1), face) })
+    }
+    click(e, (a, v) => {
+        if (busy) return; if (a == 'run') return run(); if (a == 'add') return add(v);
+        if (a == 'face') { face = +v; reset(); note = 'Robot facing ' + N[face] + '.' } else if (a == 'sel') { sel = +v; note = `Line ${sel + 1} chosen.` }
+        else if (a == 'del') { lines.splice(+v, 1); if (lines.length == fx.length) lines.push(''); sel = lines.length - 1; reset(); note = 'Line removed.' }
+        else if (a == 'back') { if (sel >= fx.length) lines[sel] = lines[sel].slice(0, -1); reset(); note = 'Last letter removed.' }
+        else if (a == 'line') { lines.push(''); sel = lines.length - 1; note = 'New line added.' } else if (a == 'clear') { lines = [...fx, '']; sel = fx.length; reset(); note = 'Program cleared.' } else if (a == 'reset') { reset(); note = 'Robot is back at START.' } else return; draw()
+    }); draw()
+}
+
+/* child places every number */
+function builder(box, g, done) {
+    const f = g.flat(), n = g.length, e = el(box); let k = 0, note = '';
+    function draw() { e.innerHTML = `<p class="hand">Add ${f[k]} to row ${(k / n | 0) + 1}, column ${k % n + 1}.</p>` + grid(n, i => [i < k ? `<b>${f[i]}</b>` : '', i == k ? 'next' : '']) + `<div class="row">${[0, 1, 2, 3, 4, 5].map(v => btn('put', v, v, `data-drag="${v}"`)).join('')}</div><div class="row">${btn('back', 'Remove last number', '', k ? '' : 'disabled')}${btn('clear', 'Clear board')}</div><p class="msg" role="status">${note}</p>`; drags(e, (v, t) => put(+v, t)) }
+    function put(v, t = k) { if (t != k || v != f[k]) { note = `Put ${f[k]} in the dashed square.`; return draw() } k++; note = `${v} added. ${f.length - k} to go.`; if (k == f.length) { e.remove(); pop('Board built', 'Now solve it.'); done() } else draw() }
+    click(e, (a, v) => { if (a == 'put') put(+v); else if (a != 'cell') { k = a == 'back' ? k - 1 : 0; note = 'Removed.'; draw() } }); draw()
+}
+
+/* written and typed answers */
+function write(box, key, q, done) {
+    const e = el(box, `<div class="card"><label for="${key}"><b>${q}</b></label><textarea id="${key}" rows="3"></textarea>${btn('s', 'Save answer')}</div>`); const t = $('textarea', e); t.value = S.t[key] || '';
+    click(e, () => { if (t.value.trim().length < 3) return pop('Write first', 'Write a few words, then save.'); S.t[key] = t.value; save(); if (done) done(); else pop('Saved', 'Your answer is saved.') })
+}
+function choose(box, q, opts, right, hint, done) { const e = el(box, `<div class="card"><b>${q}</b><div class="row">${opts.map((x, i) => btn('c', x, i)).join('')}</div></div>`); click(e, (a, v) => { if (+v == right) { pop('Correct', opts[right]); done() } else pop('Try again', hint) }) }
+function typed(box, q, ok, hint, done) { const e = el(box, `<div class="card"><label><b>${q}</b><input autocomplete="off"></label>${btn('s', 'Check answer')}</div>`); click(e, () => { if (ok($('input', e).value.trim().toLowerCase())) { pop('Correct', 'Well done.'); done() } else pop('Try again', hint) }) }
+
+/* small robot floor */
+function toy(box, cmd, done) {
+    const e = el(box); const home = cmd == 'F' ? 7 : 4; let pos = home, d = 0, c = 0; const draw = (m = '') => { e.innerHTML = grid(3, i => [i == pos ? bot(d) : '']) + `<div class="row">${btn('go', cmd == 'F' ? 'Give F' : 'Give R')}${btn('clear', 'Clear')}</div><p class="msg">${m}</p>` };
+    click(e, a => { if (a == 'clear') { pos = home; d = 0; c = 0; return draw('Back to the start.') } if (a != 'go') return; const from = pos; if (cmd == 'F') { const t = step1(pos, d, 1, 3); if (t < 0) return draw('Edge of the floor. Press Clear.'); pos = t } else d = (d + 1) % 4; draw(cmd == 'F' ? 'F: the robot walked one square.' : 'R: same square, now facing ' + N[d] + '.'); hop($('.grid', e), from, pos, d, () => { if (++c == 2) done() }) }); draw()
+}
+
+/* visit every square */
+function visit(box, done) {
+    const e = el(box); let sh = new Set(), path = [], stage = 0;
+    const near = (a, b) => Math.abs((a / 3 | 0) - (b / 3 | 0)) + Math.abs(a % 3 - b % 3) == 1, stuck = () => ![...Array(9).keys()].some(i => !path.includes(i) && near(i, path.at(-1)));
+    function draw(m = '') {
+        const next = [0, 2, 4, 6, 8].find(i => !sh.has(i)); e.innerHTML = `<p class="hand">${stage == 0 ? `Shade row ${(next / 3 | 0) + 1}, column ${next % 3 + 1}. Tap a shaded square to remove it.` : stage == 1 ? 'Tap START in row 1, column 1 (shaded). Then tap neighbours until all 9 are visited.' : 'Now tap row 1, column 2 (white) to start. Go as far as you can.'}</p>` +
+            grid(3, i => { const k = path.indexOf(i); return [k < 0 ? '' : String(k + 1), (sh.has(i) ? 'shade ' : '') + (path.at(-1) == i ? 'here' : '')] }) + `<div class="row">${btn('back', 'Remove last')}${btn('clear', 'Clear')}</div><p class="msg">${m}</p>`
+    }
+    click(e, (a, v) => {
+        const i = +v; if (a == 'cell' && stage == 2 && path.length > 1 && stuck()) { pop('Stuck', `You visited ${path.length} squares. Look at the colours.`); if (!e.done) { e.done = 1; done() } return } if (a == 'clear') { path = []; if (!stage) sh.clear(); return draw('Cleared.') } if (a == 'back') { stage ? path.pop() : sh.delete([...sh].at(-1)); return draw('Removed.') }
+        if (!stage) { sh.has(i) ? sh.delete(i) : sh.add(i); if (sh.size == 5 && [...sh].every(x => x % 2 == 0)) { stage = 1; pop('Floor built', '5 shaded and 4 white squares. Now walk it.') } return draw(sh.has(i) ? 'Shaded.' : 'Shading removed.') }
+        const s = stage - 1; if (!path.length ? i != s : (path.includes(i) || !near(i, path.at(-1)))) return draw(!path.length ? 'Start on the named square.' : 'Move one square up, down, left or right to a new square.');
+        path.push(i); draw(`${path.length} of 9 visited.`);
+        if (stage == 1 && path.length == 9) { stage = 2; path = []; pop('All 9 visited', 'Now try starting on white.'); draw() }
+    }); draw()
+}
+
+/* step-by-step sections */
+function flow(box, id, steps, next) {
+    let i = Math.min(S.p[id] || 0, steps.length - 1);
+    function show() {
+        const got = S.p[id] || 0, [title, fn] = steps[i], last = i == steps.length - 1; box.innerHTML = `<div class="dots" aria-label="Checkpoints">${steps.map((_, k) => btn('j', (k < got ? '✓ ' : '') + (k + 1), k, `${k > got ? 'disabled' : ''} aria-pressed="${k == i}" aria-label="Step ${k + 1}${k < got ? ' complete' : ''}"`)).join('')}</div><h2>${title}</h2><div></div><div class="row">${btn('r', 'Restart step')}${btn('n', last ? 'Next: ' + next[0] : 'Next step', '', `class="alt" ${got > i ? '' : 'disabled'}`)}</div>`;
+        const body = box.children[2]; fn(body, () => { if ((S.p[id] || 0) <= i) { S.p[id] = i + 1; save(); const q = $('[data-a=n]', box); q.disabled = false; const d = $('#pop'); if (d.open) $('p', d).textContent += ' Step complete.'; else pop('Step complete', 'Press Next to go on.') } else $('[data-a=n]', box).disabled = false });
+        click(box.children[0], (a, v) => { i = +v; show() }); click(box.lastElementChild, a => { if (a == 'r') show(); else if (last) location.hash = next[1]; else { i++; show(); scrollTo(0, 0) } })
+    }
+    show()
+}
+const note = (b, t) => el(b, `<p class="card">${t}</p>`);
+const chain = (box, parts) => { let k = 0; const go = () => { if (k < parts.length) parts[k++](box, go) }; go() };
+
+const learn = [
+    ['Move exactly your number', (b, done) => { note(b, 'You stand on START. The number under you is 2. Move 2 squares in one straight line: tap Down or Right.'); walker(b, A, { move: p => p.length > 1 && done() }) }],
+    ['Only your landing square counts', (b, done) => { note(b, 'Move Down, then Up. On the first move you pass over a 3. You land on it after the second move.'); let asked; walker(b, A, { move: p => { if (!asked && p[1] == 8 && p[2] == 4) { asked = 1; choose(b, 'When does the 3 tell you how far to go?', ['When you pass over it', 'When you land on it'], 1, 'You only obey the number you stop on.', done) } } }) }],
+    ['Stuck? Go back', (b, done) => { note(b, 'Move Right, then Down. Stay inside the grid and never return to a used square. When stuck, press Undo last move.'); let stuck; walker(b, A, { move: (p, l) => { if (!l && p.at(-1)) stuck = 1 }, undo: () => stuck && done() }) }],
+    ['F means walk one square', (b, done) => { note(b, 'Press Give F two times. F F means two squares straight ahead.'); toy(b, 'F', done) }],
+    ['R means turn right', (b, done) => { note(b, 'Press Give R two times. R turns a quarter turn clockwise and stays on the square. R R is a half turn.'); toy(b, 'R', done) }]];
+
+const missions = [
+    ['Mission 1: Walk the maze', (b, done) => { note(b, 'First try Down from START. Press Clear. Then try Right, then Down. Can you move from there? Now find END. Numbers on used squares show your landing order.'); walker(b, A, { done }) }],
+    ['Play again: five by five', (b, done) => { note(b, 'Before each move, tap the square where you think you will land. Then press a direction.'); walker(b, B, { predict: 1, done: () => { if (!b.q) { b.q = 1; write(b, 'q1', '1. Where did you change direction? Point to one turn and explain why you made it.', () => write(b, 'talk', 'Talk with a partner: where did you have a choice? What helped you decide?', done)) } } }) }],
+    ['Mission 2: Be the programmer', (b, done) => { note(b, 'Lines 1 and 2 are written. Quick check comes first.'); choose(b, 'After move 2 you face up. For move 3, what do you need?', ['Turn right once, then 3 F', 'Turn right twice, then 3 F', 'Turn right once, then 1 F'], 0, 'Move 3 goes across to the right, on a square marked 3.', () => { if (b.q) return; b.q = 1; note(b, 'Finish lines 3 and 4. Press Run next line to test each one.'); coder(b, A, { fixed: ['FF', 'RRF'], face: 2, lockFace: 1, want: ['FF', 'RRF', 'RFFF', 'RFF'], done: () => chain(b, [(x, go) => choose(x, 'Facing after move 3?', N, 1, 'Turn right once from Up.', go), x => choose(x, 'Facing after move 4?', N, 2, 'Turn right once from Right.', done)]) }) }) }],
+    ['Mission 3: Run it. Fix it.', (b, done) => {
+        note(b, 'Work in a team. The programmer stays quiet, the robot follows exactly, and the tester checks each distance. Bug hunt: the robot faces RIGHT and runs F F. The programmer wanted it to go down.');
+        const e = el(b); let d = 1, ran = 0, fixed = 0; const draw = () => { e.innerHTML = `<div class="row"><b>Start facing:</b>${[1, 2].map(k => btn('f', arrow(k) + N[k], k, `aria-pressed="${d == k}"`)).join('')}${btn('run', 'Run F F', '', 'class="alt"')}${btn('c', 'Clear')}</div>` + grid(3, i => [i == (ran ? (d == 1 ? 2 : 6) : 0) ? bot(d) : i == 6 ? '<small>Goal</small>' : '']) + `<p class="msg">${ran ? (d == 1 ? 'Landed 2 squares to the right.' : 'Landed 2 squares down.') : 'Robot is at START.'}</p>` };
+        click(e, (a, v) => { if (a == 'f') { d = +v; ran = 0 } else if (a == 'c') { d = 1; ran = 0 } else if (a == 'run') ran = 1; else return; draw(); const landed = () => { if (a == 'run' && d == 1 && !b.q) { b.q = 1; pop('Wrong place', 'It went right, not down.'); write(b, 'q3', '3. What happened?') } if (a == 'run' && d == 2 && !fixed) { fixed = 1; pop('Bug fixed', 'Now it goes down the grid.'); write(b, 'q4', '4. What did you change?', () => { note(b, 'Run it again: reset both square and facing, check the whole program, then swap roles.'); done() }) } }; if (a == 'run') hop($('.grid', e), 0, d == 1 ? 2 : 6, d, landed) }); draw()
+    }]];
+
+
+const stages = b => { const s = el(b, '<p class="hand msg">1 Build</p>'); return t => s.firstChild.textContent = t };
+const maze = (g, key, after) => (b, done) => { const st = stages(b); builder(b, g, () => { st('2 Solve'); coder(b, g, { face: key == 'r6' ? null : 2, lockFace: key != 'r6', done: (ls, f) => { if (b.q) return; b.q = 1; S[key] = { ls, f }; save(); pop('You reached END', 'Your program works. Now answer below.'); st('3 Answer'); after(b, done, ls) } }) }) };
+const count = (b, done, ls) => typed(b, 'How many moves does your route have?', v => +v == ls.length, 'Count the lines you ran.', done);
+const challenge = [
+    ['Level 2: six by six', maze(C, 'r6', (b, done) => write(b, 'q5', '5. What did you notice when you tested?', done))],
+    ['Fewer turns', (b, done) => {
+        const r = S.r6; if (!r) return note(b, 'Solve Level 2 first.');
+        /* turns needed from each start for the first move */
+        let d = r.f; d = (d + (r.ls[0].match(/R*/)[0].length)) % 4; const rest = r.ls.join('').split('R').length - 1 - r.ls[0].match(/R*/)[0].length;
+        note(b, `Keep your route. Its first move goes ${N[d]}. Your lines: ${r.ls.join(' / ')}`); let face = null; const e = el(b); const draw = () => e.innerHTML = `<p class="hand">Place the robot on START. First face it Up, then try other directions.</p><div class="row">${N.map((x, k) => btn('f', arrow(k) + x, k, `aria-pressed="${face == k}"`)).join('')}${btn('c', 'Remove robot')}</div><div class="big">${face == null ? '' : rest + (d - face + 4) % 4 + ' turns (R)'}</div>`;
+        let up; click(e, (a, v) => { face = a == 'c' ? null : +v; draw(); if (face == 0 && !up) { up = 1; typed(b, 'Compared with facing Up, what is the most turns you can save?', v => v !== '' && +v == d, 'Try each direction and compare with Up.', done) } }); draw()
+    }],
+    ['6. Talk about it: two robots', (b, done) => {
+        const st = stages(b), e = el(b); let a = 0, c = 0, ran = 0; const draw = () => { e.innerHTML = `<p class="hand">Add Robot A and Robot B to the middle square.</p>` + grid(3, i => { let h = ''; if (a && i == (ran ? 1 : 4)) h += 'A' + bot(0); if (c && i == (ran ? 5 : 4)) h += 'B' + bot(1); return [h] }) + `<div class="row">${btn('a', a ? 'Remove Robot A' : 'Add Robot A, facing up', '', 'data-drag="a"')}${btn('b', c ? 'Remove Robot B' : 'Add Robot B, facing right', '', 'data-drag="b"')}</div><div class="row">${btn('run', 'Give both F', '', a && c ? 'class="alt"' : 'disabled')}</div>`; drags(e, (v, t) => { if (t == 4) { v == 'a' ? a = 1 : c = 1; draw() } }) };
+        click(e, k => { if (k == 'a') { a ^= 1; ran = 0 } else if (k == 'b') { c ^= 1; ran = 0 } else if (k == 'run') { ran = 1; st('3 Answer'); if (!b.q) { b.q = 1; choose(b, 'Will they land together?', ['Yes', 'No'], 1, 'Watch where A and B are now.', () => write(b, 'q6', 'Why are position and facing direction both part of a robot’s state?', done)) } } else return; if (a && c && !ran) st('2 Solve'); draw(); if (k == 'run') { const gr = $('.grid', e); hop(gr, 4, 1, 0); hop(gr, 4, 5, 1) } }); draw()
+    }],
+    ['7. Design a test', (b, done) => {
+        const e = el(b); let p = null, d = null, cmd = null, guess = null, m = ''; const draw = () => { e.innerHTML = `<p class="hand">Add a robot: tap any square. Then choose its direction, one command and your prediction.</p>` + grid(3, i => [i === p ? bot(d ?? 0) : '']) + `<div class="row">${btn('rm', 'Remove robot')}</div><div class="row">${N.map((x, k) => btn('d', x, k, `aria-pressed="${d == k}"`)).join('')}</div><div class="row">${['F', 'R'].map(x => btn('c', x, x, `aria-pressed="${cmd == x}"`)).join('')}</div><div class="row">${['Same square, new direction', 'New square, same direction'].map((x, k) => btn('g', x, k, `aria-pressed="${guess === k}"`)).join('')}</div><div class="row">${btn('run', 'Run test', '', 'class="alt"')}</div><p class="msg">${m}</p>` };
+        click(e, (a, v) => { let from = null; if (a == 'cell') p = +v; else if (a == 'rm') p = null; else if (a == 'd') d = +v; else if (a == 'c') cmd = v; else if (a == 'g') guess = +v; else { if (p == null || d == null || !cmd || guess == null) return pop('Almost', 'Add the robot, direction, command and prediction.'); const right = guess == (cmd == 'R' ? 0 : 1); if (cmd == 'F') { const t = step1(p, d, 1, 3); if (t < 0) { m = 'F would leave the floor. Move the robot.'; return draw() } from = p; p = t } else d = (d + 1) % 4; pop(right ? 'Prediction correct' : 'Look again', cmd == 'R' ? 'R: same square, new direction.' : 'F: new square, same direction.'); if (right && !b.q) { b.q = 1; write(b, 'q7', 'How would this test show that a classmate understands?', done) } } m = a == 'run' ? 'Test run.' : ''; draw(); if (from != null) hop($('.grid', e), from, p, d) }); draw()
+    }],
+    ['8. Visit every square', (b, done) => visit(b, () => typed(b, 'If you begin on white, what colour would the ninth square be?', v => v == 'white', 'Colours swap every step: white, shaded, white…', () => write(b, 'q8', '8. What does your count tell you?', done)))],
+    ['9. Program the 4 × 4 maze', maze(P, 'r4', count)],
+    ['10. Program the 5 × 5 maze', maze(Q, 'r5', count)]];
+
 let timer;
-const P={
-home(){M.innerHTML=`<div class="mid"><div class="hand">A wolf is on its way!</div><h1>13 Sheep</h1><p>Can the same rolls lead to different scores?</p>${wolf}<div id="live"></div><a class="btn alt" href="#learn">Start</a><div>${TABS.slice(1,5).map(t=>`<a class="btn" href="#${t[0]}">${t[1]}</a>`).join('')}</div></div>`;
- const d=[path('1,0 2,0 2,1 1,1'),path('1,1 0,1 0,2 1,2'),path('1,0 1,1 1,2')];let i=0;
- const show=()=>{$('#live').innerHTML=`<svg class="field" viewBox="-12 -12 174 124" style="max-height:260px">${sheep(1,0,i>2?'safe':'bob')}${sheep(0,1,i>2?'safe':'bob')}${sheep(2,1,'bob')}${bush(bkey('h 2 1'))}${d.slice(0,i).map((f,j)=>line(f,'#066478',j==i-1?'draw':'')).join('')}</svg>`;i=(i+1)%5};show();timer=setInterval(show,1300)},
-learn(i=0){const S=[
- ['Posts and fences',`<p>The dots are fence posts. Draw along the lines from post to post. A sheep is <b>safe</b> when fences cover all <b>four edges</b> of its own square.</p><svg class="field" viewBox="-12 -12 74 74" style="max-width:220px">${sheep(0,0,'bob')}${line(path('0,0 1,0 1,1 0,1'),'#066478','draw')}${line(path('0,0 0,1'),'#bd4a22','draw')}</svg>`],
- ['Turn it, never flip it',`<p>Each roll gives one fence. Keep its shape and lengths. You may <b>turn</b> it, but not flip it.</p><div class="row">${SHAPES.map((_,n)=>`<div class="card">Roll ${n+1}<br>${icon(n)}</div>`).join('')}</div><div class="mid"><div class="spin">${icon(0)}</div></div><p>Fences can meet at a post if at least one ends there. Do not cross or retrace a fence, go through a bush or leave the grid.</p>`],
- ['Watch for the wolf',`<p>Rounds 1 to 7: always play. From round 8, check the stop number <b>before</b> drawing. If your roll matches, stop. The game ends after round 11.</p><div class="track">${[8,9,10,11].map(r=>`<b>Round ${r}<br>stop on ${STOP[r]}</b>`).join('')}</div><p>Fence fits nowhere? Pass that round.</p><table><tr><td>Sheep</td>${PTS.map((_,n)=>`<td>${n}</td>`).join('')}</tr><tr><td>Points</td>${PTS.map(n=>`<td>${n}</td>`).join('')}</tr></table><p class="mid">Add 4 points for each sheep beyond eight.</p>`],
- ['Is the sheep safe?',`<p>Check one square at a time. A bush cannot fill a gap.</p><div class="row">${['Open edge','Bush on the edge','Closed fence'].map((t,n)=>`<div class="card">${`<svg viewBox="-14 -12 76 74" width="130">${sheep(0,0)}${line(path('0,0 1,0 1,1 0,1'))}${n==1?bush(bkey('v 0 0')):''}${n==2?line(path('0,0 0,1'),'#bd4a22','draw'):''}</svg>`}<br>${t}</div>`).join('')}</div>`]];
- M.innerHTML=`<div class="panel"><h2>${S[i][0]}</h2>${S[i][1]}</div><div class="mid"><button class="btn" ${i?'':'disabled'}>Back</button><span class="hand">${i+1} of 4</span><button class="btn alt">${i<3?'Next':'Play now'}</button></div>`;
- const[a,b]=$$('main>.mid button');a.onclick=()=>P.learn(i-1);b.onclick=()=>i<3?P.learn(i+1):location.hash='lab'},
-missions(i=0){const m=[
- ['Try a fence','Place two rolls on the practice field. Turn them and try new spots.',{...SMALL},[roll(),roll()],b=>b.fences.length==2],
- ['Close the gap','Roll 1. Close three sides around the sheep. Keep the orange fence.',{w:2,h:2,sheep:[[0,0]],pre:['1,0 1,1 1,2']},[1],b=>b.safe().length==1,'Which side is already orange? The opening must face it.'],
- ['Close another gap','Roll 1 again. Which way should the opening face now?',{w:2,h:2,sheep:[[0,0]],pre:['0,1 1,1 2,1']},[1],b=>b.safe().length==1,'The orange fence is at the bottom. Open your fence downwards.'],
- ['Two sheep in one move','Two 1s are drawn. Pick one roll that saves both sheep.',{...TWO,pre:['1,0 2,0 2,1 1,1','1,1 0,1 0,2 1,2']},null,b=>b.safe().length==2,'Both gaps are in one straight line. Pick a straight fence and turn it.'],
- ['Try a different plan','Place two 1s your own way. Then pick a third roll to save both sheep.',{...TWO},[1,1,null],b=>b.safe().length==2,'Start again. Leave gaps that one fence can close together.']][i];
- M.innerHTML=`<div class="mid">${['1','2','3','4','5'].map(n=>`<button class="btn ${n-1==i?'on':''}">${n}</button>`).join('')}</div><div class="panel"><h2>${m[0]}</h2><p>${m[1]}</p><div id="pick" class="mid"></div><div id="bd"></div><p class="msg" aria-live="polite">Press Roll, or choose a fence.</p><div class="mid"><button class="btn" id="again">Start again</button>${i==4?'<a class="btn" href="#lab">Play the full game</a>':''}</div></div>`;
- $$('main>.mid button').forEach((b,n)=>b.onclick=()=>P.missions(n));$('#again').onclick=()=>P.missions(i);
- const q=m[3]?[...m[3]]:[null],say=t=>$('.msg').textContent=t;
- const next=b=>{const n=q.shift();$('#pick').innerHTML='';if(n===null){$('#pick').innerHTML='Choose a roll:<br>'+SHAPES.map((_,k)=>`<button class="btn" data-k="${k}">${k+1} ${icon(k)}</button>`).join('');$$('#pick button').forEach(x=>x.onclick=()=>b.set(+x.dataset.k));b.set(null)}else{b.set(null);$('#pick').innerHTML='<div></div><div></div>';const[d,info]=$$('#pick>div');Die(d).on(v=>{b.set(v-1);info.innerHTML=`Your roll: ${v} ${icon(v-1)}`;say('Drag or tap the field, then place.')},n)}};
- const bd=Board($('#bd'),m[2],(b,r)=>{if(r=='bad')return say(BAD);if(m[4](b)){say('Well done! Mission complete.');$('#pick').innerHTML=''}else if(q.length){say('Good. Now the next fence.');next(b)}else{$('#pick').innerHTML='';say('Not yet. '+(m[5]||'Press Start again.'))}});next(bd)},
-lab(){clearInterval(timer);
- let round=1,rolls=[],over=false;
- M.innerHTML=`<h2>Try It Lab</h2><div class="mid"><button class="btn alt">New game</button><button class="btn">Rules</button><button class="btn">My Field</button></div><div class="track"></div><p class="msg" aria-live="polite">Round 1. Press Roll.</p><div class="play"><div id="bd"></div><aside class="side mid"><div id="die"></div><div id="info"></div><div id="score" aria-live="polite"></div></aside></div><div id="end"></div>
- <dialog id="rules" aria-labelledby="rh"><h2 id="rh">Rules</h2><ul><li>Each roll gives one fence. You may turn it, but not flip it.</li><li>Fences can meet at a post if at least one ends there. No crossing, retracing, going through a bush or leaving the grid.</li><li>A sheep is safe when fences cover all four edges of its square. A bush cannot fill a gap.</li><li>Rounds 1 to 7: always play.</li><li>The wolf stops the game if you roll 6 in round 8, 5 in round 9, 4 in round 10 or 1 in round 11.</li><li>If your fence fits nowhere, pass. The game ends after round 11.</li></ul><table><tr><td>Safe sheep</td>${PTS.map((_,n)=>`<td>${n}</td>`).join('')}</tr><tr><td>Points</td>${PTS.map(n=>`<td>${n}</td>`).join('')}</tr></table><p>Add 4 points for each sheep beyond eight.</p><form method="dialog" class="mid"><button class="btn alt">Close</button></form></dialog>`;
- const[a,b,c]=$$('main>.mid button'),dlg=$('#rules');a.onclick=()=>P.lab();b.onclick=()=>dlg.showModal();c.onclick=()=>P.field();
- dlg.onclick=e=>{if(e.target==dlg)dlg.close()};
- const say=t=>$('.msg').textContent=t,die=Die($('#die'));
- const ui=pending=>{$('.track').innerHTML=Array.from({length:11},(_,i)=>`<b class="${i+1==round&&!over?'now':''}">${i+1}: ${rolls[i]||'·'}<br>${STOP[i+1]?'stop '+STOP[i+1]:'play'}</b>`).join('');
-  $('#info').innerHTML=pending&&!over?`<p>Roll ${pending} ${icon(pending-1)}</p><button class="btn" id="pass" ${bd.fits(pending-1)?'disabled':''}>Pass</button>`:'';
-  if(over)die.hide();else if(pending)die.off();else die.on(take);
-  if($('#pass'))$('#pass').onclick=()=>{bd.set(null);step('You passed.')}};
- const take=n=>{rolls[round-1]=n;if(STOP[round]==n)return end('The wolf is here! Do not draw that fence.');bd.set(n-1);ui(n);say(bd.fits(n-1)?'Drag or tap the field. Turn, then place.':'This fence fits nowhere. Press Pass.')};
- const step=t=>{if(round==11)return end('Round 11 done.');round++;ui();say(t+' Round '+round+'.')};
- const end=t=>{over=true;bd.lit=[];bd.set(null);ui();say(t);
-  const safe=bd.safe(),box=$('#score');let k=0;
-  box.innerHTML=`<div class="card"><h2>Counting sheep</h2><div class="total">0</div><div>points</div><ol></ol></div>`;
-  const finish=()=>{clearInterval(timer);$('h2',box).textContent=`${safe.length} safe sheep`;
-   $('#end').innerHTML=`<div class="panel mid"><h2>${safe.length} safe sheep, ${points(safe.length)} points</h2><p>Compare with your partner. Same numbers on the die? Same places for the fences? Find a sheep only one of you protected.</p><textarea aria-label="What did you do differently?" placeholder="What did you do differently? Does this game need luck, planning or both?"></textarea></div>`};
-  if(!safe.length)return finish();
-  timer=setInterval(()=>{if(!box.isConnected)return clearInterval(timer);bd.lit.push(safe[k]);k++;bd.draw();
-   $('.total',box).textContent=points(k);$('ol',box).insertAdjacentHTML('beforeend',`<li>+${points(k)-points(k-1)} → ${points(k)}</li>`);
-   if(k==safe.length)finish()},800)};
- const bd=Board($('#bd'),BIG,(x,r)=>r=='bad'?say(BAD):step('Fence placed.'));
- const note=$('#bd svg');note.addEventListener('click',e=>{const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(note.getScreenCTM().inverse());if(bd.n==null&&Math.floor(p.x/50)==5&&Math.floor(p.y/50)==1)say('This sheep has a bush in the way, so it cannot be made safe.')});ui()},
-field(n=7){const[NS,NB]=FIELD[n],F={w:n,h:n,sheep:[],bush:[]};let mode='sheep',i=-1,bd,die;
- M.innerHTML=`<h2>Make your own field</h2><p>Choose a size. Put in ${NS} sheep and ${NB} bush${NB>1?'es':''}. Keep bushes off sheep squares. Then test seven rolls.</p><div class="mid"><label>Grid: <b>${n} × ${n}</b><br><input type="range" id="size" min="3" max="8" value="${n}"></label></div><div class="mid"><button class="btn on">Sheep</button><button class="btn">Bush</button><button class="btn alt">Test the field</button><a class="btn" href="#lab" id="bk">Back</a></div><p class="msg" aria-live="polite">Tap a square.</p><div class="play"><div id="bd"></div><aside class="side mid" hidden><div id="die"></div><div id="info"></div></aside></div>`;
- const[s,u,go]=$$('main>.mid button'),size=$('#size'),say=t=>$('.msg').textContent=t,set=m=>{mode=m;s.classList.toggle('on',m=='sheep');u.classList.toggle('on',m=='bush');say(m=='sheep'?'Tap a square.':'Tap near an edge.')};
- size.onchange=()=>{P.field(+size.value);$('#size').focus()};
- s.onclick=()=>set('sheep');u.onclick=()=>set('bush');$('#bk').onclick=()=>P.lab();
- const next=b=>{if(++i==7){$('#info').innerHTML='';die.hide();b.set(null);return say(`${b.safe().length} sheep safe. Which two sheep would you move to make it harder? Why?`)}b.set(null);$('#info').innerHTML=`<p>Fence ${i+1} of 7. Press Roll.</p>`;
-  die.on(v=>{b.set(v-1);$('#info').innerHTML=`<p>Fence ${i+1} of 7: ${icon(v-1)}</p><button class="btn" ${b.fits(v-1)?'disabled':''}>Pass</button>`;$('#info button').onclick=()=>next(b);say(b.fits(v-1)?'Drag or tap, turn, then place.':'This fence fits nowhere. Press Pass.')})};
- F.tap=(p,b)=>{if(i>=0)return false;
-  const x=p.x/50,y=p.y/50,cx=Math.floor(x),cy=Math.floor(y),cl=(v,m)=>Math.max(0,Math.min(m,v));if(x<-.2||y<-.2||x>n+.2||y>n+.2)return;
-  if(mode=='sheep'){const k=b.sheep.findIndex(a=>a+''==[cx,cy]+'');if(k>=0)b.sheep.splice(k,1);else if(cx>=0&&cx<n&&cy>=0&&cy<n&&b.sheep.length<NS){if(sq(cx,cy).some(e=>b.bush.includes(e)))return say('A bush is on that square. Choose another.');b.sheep.push([cx,cy])}}
-  else{const vx=Math.abs(x-Math.round(x))<Math.abs(y-Math.round(y)),e=bkey(vx?`v ${Math.round(x)} ${cl(cy,n-1)}`:`h ${cl(cx,n-1)} ${Math.round(y)}`),k=b.bush.indexOf(e);if(k>=0)b.bush.splice(k,1);else if(b.sheep.some(a=>sq(...a).includes(e)))return say('That edge belongs to a sheep square.');else if(b.bush.length<NB)b.bush.push(e)}
-  b.draw();say(`Sheep ${b.sheep.length} of ${NS}. Bushes ${b.bush.length} of ${NB}.`)};
- bd=Board($('#bd'),F,(b,r)=>r=='bad'?say(BAD):next(b));
- go.onclick=()=>{if(bd.sheep.length<NS||bd.bush.length<NB)return say(`Add more first: sheep ${bd.sheep.length}/${NS}, bushes ${bd.bush.length}/${NB}.`);s.disabled=u.disabled=go.disabled=size.disabled=true;$('.side').hidden=false;die=Die($('#die'));say('Press Roll.');next(bd)}},
-quiz(i=0,score=0){
- if(i==10){M.innerHTML=`<div class="panel mid">${sheep(0,0)&&wolf}<h2>You scored ${score} out of 10</h2><p>${score>7?'Great fence planning!':'Read the Learn pages, then try again.'}</p><button class="btn alt">Try again</button></div>`;return $('main button').onclick=()=>P.quiz()}
- const pic=t=>icon(0,t);
- const [q,o,c,h,w]=[
- ['Ira counts 3 safe sheep. Kabira counts 1: only the square with a closed fence. The others have an open edge or a bush on the edge. Who is right?',['Ira','Kabira','Both'],1,'Trace all four edges of each square.','Count only squares with four fenced edges.'],
- ['Why does the sheep with a bush on its edge still need a fence?',['A bush cannot fill a gap','Bushes attract wolves','The sheep is too big'],0,'Think about what counts as an edge.','Only a fence can close an edge.'],
- ['Points for 3, 5 and 7 safe sheep are…',['5, 12, 20','4, 10, 14','5, 10, 20'],0,'4 sheep give 8. 6 sheep give 16.','Look at the score chart in Learn step 3.'],
- ['How many extra points does the fifth sheep bring?',['2','4','12'],1,'Compare 4 sheep with 5 sheep.','Take 8 away from 12.'],
- ['You roll 4 in round 8 and again in round 10. Why draw only the first time?',['The stop number changed from 6 to 4','4 is unlucky','The die changed'],0,'Look at each round’s stop number.','Check the stop number for round 8 and round 10.'],
- ['Rolls and stop numbers: (6,6), (4,5), (5,4), (1,1). What do you do?',['Stop, draw, draw, stop','Draw, stop, stop, draw','Stop, draw, stop, stop'],0,'Stop only when the two numbers match.','Check one pair at a time.'],
- ['Fence 1 opens to the left. After a quarter turn clockwise, which way does it open?',['Up','Down','Right'],0,'Move left like a clock hand, from 9 to 12.','Try the Turn button in Mission 2.'],
- ['Which picture shows fence 5 flipped, so it is not allowed?',[icon(4,1),icon(5),icon(4)],1,'Turn each picture in your mind.','Look for a mirror image of fence 5.'],
- ['Your fence cannot fit anywhere. What do you do?',['Pass this round','End the game','Flip the fence'],0,'The others keep playing.','Never break the fence rules.'],
- ['How many points do 10 safe sheep score?',['28','32','40'],1,'8 sheep give 24. Then add for each extra sheep.','Add 4 and then 4 again to 24.']][i];
- const art=i==0||i==1?`<svg viewBox="-20 -12 190 74" width="300">${[0,1,2].map(n=>`<g transform="translate(${n*65} 0)">${sheep(0,0)}${line(path('0,0 1,0 1,1 0,1'))}${n==1?bush(bkey('v 0 0')):n==2?line(path('0,0 0,1'),'#bd4a22'):''}</g>`).join('')}</svg>`:i==6?pic(0):'';
- M.innerHTML=`<div class="panel mid"><div class="hand">Question ${i+1} of 10 · Score ${score}</div><p><b>${q}</b></p>${art}<div>${o.map(x=>`<button class="btn o">${x}</button>`).join('')}</div><p class="msg" aria-live="polite"></p><button class="btn" id="h">Hint</button><button class="btn alt" id="n" disabled>Next</button></div>`;
- let first=true;$('#h').onclick=()=>$('.msg').textContent=h;
- $$('.o').forEach((x,k)=>x.onclick=()=>{if(k==c){if(first)score++;$$('.o').forEach(y=>y.disabled=true);x.classList.add('on');x.disabled=false;$('.msg').textContent='Yes! That is right.';$('#n').disabled=false}else{first=false;x.disabled=true;$('.msg').textContent='Not yet. '+w}});
- $('#n').onclick=()=>P.quiz(i+1,score)},
-downloads(){M.innerHTML=`<div class="panel mid"><h2>Downloads</h2>${[['fill-in-pages','Fill-in pages'],['game-board','Game board'],['own-field','Make your own field']].map(f=>`<a class="btn" download href="13-sheep-${f[0]}.pdf">${f[1]} (PDF)</a>`).join('')}</div>`}};
-$('nav').innerHTML=TABS.map(t=>`<a href="#${t[0]}">${t[1]}</a>`).join('');
-const menu=$('.menu'),openMenu=o=>{$('nav').classList.toggle('open',o);menu.setAttribute('aria-expanded',o);menu.textContent=o?'Close':'Menu'};
-menu.onclick=()=>openMenu(!$('nav').classList.contains('open'));
-$('nav').onclick=e=>{if(e.target.closest('a'))openMenu(false)};
-function go(){openMenu(false);clearInterval(timer);const h=P[location.hash.slice(1)]&&TABS.some(t=>'#'+t[0]==location.hash)?location.hash.slice(1):'home';$$('nav a').forEach(a=>a.classList.toggle('on',a.hash=='#'+h));M.innerHTML='';P[h]();scrollTo(0,0)}
-onhashchange=go;go();
+function route() {
+    clearInterval(timer); const h = location.hash.slice(1) || 'home', app = $('#app'); app.innerHTML = ''; $('#nav').classList.remove('open'); $('#menu').setAttribute('aria-expanded', false);
+    document.querySelectorAll('nav a').forEach(a => a.hash == '#' + h ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+    if (h == 'learn') flow(el(app), 'l', learn, ['Try It', 'try']); else if (h == 'missions') flow(el(app), 'm', missions, ['Challenge', 'challenge']); else if (h == 'challenge') flow(el(app), 'c', challenge, ['Home', 'home']);
+    else if (h == 'try') {
+        const top = el(app), s = el(app), win = { trail: 1, done: confetti }; let n = 5;
+        const tabs = k => top.innerHTML = '<h1>Try It</h1><div class="row">' + ['4 × 4 maze', 'N × N maze'].map((x, i) => btn('m', x, i, `aria-pressed="${i == k}"`)).join('') + '</div>';
+        const go = k => {
+            tabs(k); s.innerHTML = ''; if (!k) return walker(s, A, win);
+            const bar = el(s, `<label class="slider"><b></b><input type="range" min="3" max="8" value="${n}"></label><div class="row">${btn('new', 'New maze')}</div>`), board = el(s);
+            const make = () => { $('b', bar).textContent = `Size: ${n} × ${n}`; board.innerHTML = ''; board.className = n > 5 ? 'dense' : ''; walker(board, randomMaze(n), win) };
+            $('input', bar).oninput = ev => { n = +ev.target.value; make() }; click(bar, make); make()
+        };
+        click(top, (a, v) => go(+v)); go(0); el(app, '<div class="row"><a class="btn alt" href="#missions">Next: Missions</a></div>')
+    }
+    else {
+        el(app, `<h1>Number Puzzle</h1><p class="hand msg">The square under your feet tells you how far you must go.</p><div class="grid" style="--n:4" aria-label="A robot hopping from START to END">${A.flat().map(v => `<div class="cell btn">${v}</div>`).join('')}<div id="bot">${bot(2)}</div></div><div class="cards">${[['learn', 'Learn', 'One rule at a time.'], ['try', 'Try It', 'Hop freely.'], ['missions', 'Missions', 'Walk, program and fix.'], ['challenge', 'Challenge', 'Build the boards and solve.']].map(c => `<a class="card" href="#${c[0]}"><h2>${c[1]}</h2>${c[2]}</a>`).join('')}</div><div class="row"><a class="btn alt" href="#learn">Next: Learn</a></div>`);
+        const path = [[0, 0, 2], [0, 2, 0], [0, 1, 1], [3, 1, 2], [3, 3, 2]]; let k = 0; const hop = () => { const [x, y, d] = path[k++ % 5]; Object.assign($('#bot').style, { left: x * 25 + '%', top: y * 25 + '%' }); $('#bot svg').style.transform = `rotate(${d * 90}deg)`; if (!calm()) $('#bot').animate([{ translate: '0 0', scale: 1 }, { translate: '0 -35%', scale: 1.3 }, { translate: '0 0', scale: 1 }], 600) }; hop(); if (!matchMedia('(prefers-reduced-motion:reduce)').matches) timer = setInterval(hop, 1200)
+    }
+    scrollTo(0, 0)
+}
+$('#menu').onclick = () => $('#menu').setAttribute('aria-expanded', $('#nav').classList.toggle('open'));
+/* press effect: a ring that stays visible even when the button is redrawn */
+addEventListener('click', ev => {
+    const b = ev.target.closest('button,.btn'); if (!b || calm()) return; const q = b.getBoundingClientRect(), g = document.createElement('div'); g.className = 'ring';
+    Object.assign(g.style, { left: q.left + 'px', top: q.top + 'px', width: q.width + 'px', height: q.height + 'px', borderRadius: getComputedStyle(b).borderRadius });
+    (b.closest('dialog') || document.body).append(g); setTimeout(() => g.remove(), 450)
+}, true);
+addEventListener('touchstart', () => { }, { passive: true });
+addEventListener('hashchange', route); route();
