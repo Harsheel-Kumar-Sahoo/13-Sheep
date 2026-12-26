@@ -12,9 +12,18 @@ const SMALL={w:3,h:3,sheep:path('1,0 0,1 2,2'),bush:['h 2 1']}, TWO={w:2,h:2,she
 /* drawings */
 const sheep=(x,y,c='')=>`<g transform="translate(${x*50+25} ${y*50+25})"><g class="${c}" stroke="#17323a" stroke-width="1.5"><path fill="#fff" d="M-13-8q3-9 12-5 8-6 13 3 9 2 4 11 3 9-9 9-7 7-13 0-12 2-9-8-7-7 2-10z"/><path stroke-width="4" d="M-8 9v9M4 9v9"/><ellipse fill="#17323a" cx="11" cy="-1" rx="8" ry="7"/><path stroke="#fff" stroke-width="2.5" stroke-linecap="round" d="M9-2h.1M14-2h.1"/></g></g>`;
 const bush=k=>{const[a,b]=k.split('|').map(s=>s.split(',').map(Number)),x=(a[0]+b[0])*25,y=(a[1]+b[1])*25;return `<g fill="#4a8240" stroke="#17323a"><circle cx="${x}" cy="${y-5}" r="6"/><circle cx="${x-5}" cy="${y+3}" r="6"/><circle cx="${x+5}" cy="${y+3}" r="6"/><circle cx="${x}" cy="${y+1}" r="4" fill="#93bb57"/></g>`};
-const line=(p,col='#066478',c='')=>`<g fill="#17323a"><polyline class="${c}" points="${p.map(a=>a[0]*50+','+a[1]*50)}" fill="none" stroke="${col}" stroke-width="5"/>${p.map(a=>`<circle cx="${a[0]*50}" cy="${a[1]*50}" r="5"/>`).join('')}</g>`;
+const line=(p,col='#066478',c='')=>`<g fill="#17323a"><polyline class="${c}" pathLength="1" points="${p.map(a=>a[0]*50+','+a[1]*50)}" fill="none" stroke="${col}" stroke-width="5"/>${p.map(a=>`<circle cx="${a[0]*50}" cy="${a[1]*50}" r="5"/>`).join('')}</g>`;
 const icon=(n,t=0)=>{const p=turn(SHAPES[n],t);return `<svg viewBox="-8 -8 116 116" width="64" height="64" aria-label="Fence ${n+1}">${line(p)}</svg>`};
 const wolf='<svg class="wolf" viewBox="0 0 80 70" aria-label="Wolf"><path fill="#6b7d87" stroke="#1F3F52" stroke-width="3" d="M8 4l18 18q14-6 28 0L72 4l-4 34-28 30-28-30z"/><path stroke="#1F3F52" stroke-width="7" stroke-linecap="round" d="M27 36h.1M53 36h.1M40 62h.1"/></svg>';
+/* 3D die */
+const PIPS=[[5],[1,9],[1,5,9],[1,3,7,9],[1,3,5,7,9],[1,3,4,6,7,9]], FACE=[[0,0],[0,-90],[-90,0],[90,0],[0,90],[0,180]];
+function Die(el){
+ el.innerHTML=`<div class="scene"><div class="tilt"><div class="cube">${PIPS.map((p,i)=>`<div class="face f${i+1}">${p.map(k=>`<i style="grid-area:${Math.ceil(k/3)}/${(k-1)%3+1}"></i>`).join('')}</div>`).join('')}</div></div></div><button class="btn alt" disabled>Roll</button>`;
+ const cube=$('.cube',el),btn=$('button',el);let turns=0;
+ return{off(){btn.disabled=true},hide(){btn.hidden=true},
+  on(done,fixed){btn.disabled=false;btn.onclick=()=>{btn.disabled=true;const n=fixed||roll(),[x,y]=FACE[n-1];turns++;
+   cube.style.transform=`rotateX(${x+turns*720}deg) rotateY(${y+turns*360}deg)`;
+   setTimeout(()=>{if(!el.isConnected)return;cube.setAttribute('aria-label','Rolled '+n);done(n)},matchMedia('(prefers-reduced-motion:reduce)').matches?0:1200)}}}}
 /* board: state, rules, drag */
 function Board(el,cfg,onChange){
  const B={fences:[],n:null,t:0,x:0,y:0,sheep:(cfg.sheep||[]).map(a=>[...a]),bush:(cfg.bush||[]).map(bkey),pre:(cfg.pre||[]).map(path),w:cfg.w,h:cfg.h};
@@ -29,8 +38,8 @@ function Board(el,cfg,onChange){
  B.draw=(fresh)=>{const safe=B.safe().map(String);let s=`<rect x="-10" y="-10" width="${B.w*50+20}" height="${B.h*50+20}" rx="8" fill="#eaf5dc"/>`;
   for(let x=0;x<=B.w;x++)s+=`<path d="M${x*50} 0V${B.h*50}" stroke="#bfd3cc"/>`;for(let y=0;y<=B.h;y++)s+=`<path d="M0 ${y*50}H${B.w*50}" stroke="#bfd3cc"/>`;
   for(let x=0;x<=B.w;x++)for(let y=0;y<=B.h;y++)s+=`<circle cx="${x*50}" cy="${y*50}" r="2.5" fill="#47707a"/>`;
-  (cfg.ghost||[]).forEach(f=>s+=`<g opacity=".25">${line(f,'#7b4ba0')}</g>`);
-  B.sheep.forEach(a=>s+=sheep(...a,safe.includes(a+'')?'safe':''));B.bush.forEach(k=>s+=bush(k));
+  (B.lit||[]).forEach(([x,y])=>s+=`<rect x="${x*50+2}" y="${y*50+2}" width="46" height="46" rx="6" fill="#ffd54a"/>`);
+  B.sheep.forEach(a=>s+=sheep(...a,(B.lit?a+''==B.lit[B.lit.length-1]+'':safe.includes(a+''))?'safe':''));B.bush.forEach(k=>s+=bush(k));
   B.pre.forEach(f=>s+=line(f,'#bd4a22'));B.fences.forEach((f,i)=>s+=line(f,'#066478',fresh&&i==B.fences.length-1?'draw':''));
   if(B.n!=null)s+=`<g opacity=".65">${line(cur(),ok(cur())?'#2a9d55':'#d33')}</g>`;
   svg.innerHTML=s;tb.disabled=pb.disabled=B.n==null};
@@ -42,6 +51,8 @@ function Board(el,cfg,onChange){
  svg.onpointermove=e=>{if(svg.hasPointerCapture(e.pointerId))move(e)};
  svg.onkeydown=e=>{const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(d&&B.n!=null){e.preventDefault();B.x+=d[0];B.y+=d[1];clamp();B.draw()}else if(e.key=='r'||e.key=='R')spin();else if(e.key=='Enter'){e.preventDefault();place()}};
  tb.onclick=spin;pb.onclick=place;B.draw();return B}
+/* own field: grid size n -> [sheep, bushes]. Edit these numbers to change them. */
+const FIELD={3:[3,1],4:[5,2],5:[7,2],6:[10,3],7:[13,4],8:[15,5]};
 const BAD='That does not fit. Turn it or try another spot. No crossing, retracing or bushes.';
 /* pages */
 const TABS=[['home','Home'],['learn','Learn'],['lab','Try It Lab'],['missions','Missions'],['quiz','Puzzles & Practice'],['downloads','Downloads']];
@@ -63,38 +74,49 @@ missions(i=0){const m=[
  ['Close another gap','Roll 1 again. Which way should the opening face now?',{w:2,h:2,sheep:[[0,0]],pre:['0,1 1,1 2,1']},[1],b=>b.safe().length==1,'The orange fence is at the bottom. Open your fence downwards.'],
  ['Two sheep in one move','Two 1s are drawn. Pick one roll that saves both sheep.',{...TWO,pre:['1,0 2,0 2,1 1,1','1,1 0,1 0,2 1,2']},null,b=>b.safe().length==2,'Both gaps are in one straight line. Pick a straight fence and turn it.'],
  ['Try a different plan','Place two 1s your own way. Then pick a third roll to save both sheep.',{...TWO},[1,1,null],b=>b.safe().length==2,'Start again. Leave gaps that one fence can close together.']][i];
- M.innerHTML=`<div class="mid">${['1','2','3','4','5'].map(n=>`<button class="btn ${n-1==i?'on':''}">${n}</button>`).join('')}</div><div class="panel"><h2>${m[0]}</h2><p>${m[1]}</p><div id="pick" class="mid"></div><div id="bd"></div><p class="msg" aria-live="polite">Drag or tap the field, then place.</p><div class="mid"><button class="btn" id="again">Start again</button>${i==4?'<a class="btn" href="#lab">Beat your first score</a>':''}</div></div>`;
+ M.innerHTML=`<div class="mid">${['1','2','3','4','5'].map(n=>`<button class="btn ${n-1==i?'on':''}">${n}</button>`).join('')}</div><div class="panel"><h2>${m[0]}</h2><p>${m[1]}</p><div id="pick" class="mid"></div><div id="bd"></div><p class="msg" aria-live="polite">Press Roll, or choose a fence.</p><div class="mid"><button class="btn" id="again">Start again</button>${i==4?'<a class="btn" href="#lab">Play the full game</a>':''}</div></div>`;
  $$('main>.mid button').forEach((b,n)=>b.onclick=()=>P.missions(n));$('#again').onclick=()=>P.missions(i);
  const q=m[3]?[...m[3]]:[null],say=t=>$('.msg').textContent=t;
- const next=b=>{const n=q.shift();$('#pick').innerHTML='';if(n===null){$('#pick').innerHTML='Choose a roll:<br>'+SHAPES.map((_,k)=>`<button class="btn" data-k="${k}">${k+1} ${icon(k)}</button>`).join('');$$('#pick button').forEach(x=>x.onclick=()=>b.set(+x.dataset.k));b.set(null)}else{b.set(n-1);$('#pick').innerHTML=`Your roll: ${n} ${icon(n-1)}`}};
- const bd=Board($('#bd'),m[2],(b,r)=>{if(r=='bad')return say(BAD);if(m[4](b)){say('Well done! Mission complete.');$('#pick').innerHTML=''}else if(q.length){say('Good. Next fence.');next(b)}else{$('#pick').innerHTML='';say('Not yet. '+(m[5]||'Press Start again.'))}});next(bd)},
-lab(replay){let first=null;try{first=JSON.parse(localStorage.getItem('sheep13'))}catch(e){}
- let round=1,rolls=[],over=false;const old=replay&&first;
- M.innerHTML=`<h2>Try It Lab</h2><div class="mid"><button class="btn alt">New game</button><button class="btn" ${first?'':'disabled'}>Replay same rolls</button><button class="btn">My Field</button></div><div class="track"></div><div class="mid" id="die"></div><div id="bd"></div><p class="msg" aria-live="polite">Round 1. Roll the die, or choose the class roll.</p><div id="end"></div>`;
- const[a,b,c]=$$('main>.mid button');a.onclick=()=>P.lab();b.onclick=()=>P.lab(true);c.onclick=()=>P.field();
- const say=t=>$('.msg').textContent=t;
+ const next=b=>{const n=q.shift();$('#pick').innerHTML='';if(n===null){$('#pick').innerHTML='Choose a roll:<br>'+SHAPES.map((_,k)=>`<button class="btn" data-k="${k}">${k+1} ${icon(k)}</button>`).join('');$$('#pick button').forEach(x=>x.onclick=()=>b.set(+x.dataset.k));b.set(null)}else{b.set(null);$('#pick').innerHTML='<div></div><div></div>';const[d,info]=$$('#pick>div');Die(d).on(v=>{b.set(v-1);info.innerHTML=`Your roll: ${v} ${icon(v-1)}`;say('Drag or tap the field, then place.')},n)}};
+ const bd=Board($('#bd'),m[2],(b,r)=>{if(r=='bad')return say(BAD);if(m[4](b)){say('Well done! Mission complete.');$('#pick').innerHTML=''}else if(q.length){say('Good. Now the next fence.');next(b)}else{$('#pick').innerHTML='';say('Not yet. '+(m[5]||'Press Start again.'))}});next(bd)},
+lab(){clearInterval(timer);
+ let round=1,rolls=[],over=false;
+ M.innerHTML=`<h2>Try It Lab</h2><div class="mid"><button class="btn alt">New game</button><button class="btn">Rules</button><button class="btn">My Field</button></div><div class="track"></div><p class="msg" aria-live="polite">Round 1. Press Roll.</p><div class="play"><div id="bd"></div><aside class="side mid"><div id="die"></div><div id="info"></div><div id="score" aria-live="polite"></div></aside></div><div id="end"></div>
+ <dialog id="rules" aria-labelledby="rh"><h2 id="rh">Rules</h2><ul><li>Each roll gives one fence. You may turn it, but not flip it.</li><li>Fences can meet at a post if at least one ends there. No crossing, retracing, going through a bush or leaving the grid.</li><li>A sheep is safe when fences cover all four edges of its square. A bush cannot fill a gap.</li><li>Rounds 1 to 7: always play.</li><li>The wolf stops the game if you roll 6 in round 8, 5 in round 9, 4 in round 10 or 1 in round 11.</li><li>If your fence fits nowhere, pass. The game ends after round 11.</li></ul><table><tr><td>Safe sheep</td>${PTS.map((_,n)=>`<td>${n}</td>`).join('')}</tr><tr><td>Points</td>${PTS.map(n=>`<td>${n}</td>`).join('')}</tr></table><p>Add 4 points for each sheep beyond eight.</p><form method="dialog" class="mid"><button class="btn alt">Close</button></form></dialog>`;
+ const[a,b,c]=$$('main>.mid button'),dlg=$('#rules');a.onclick=()=>P.lab();b.onclick=()=>dlg.showModal();c.onclick=()=>P.field();
+ dlg.onclick=e=>{if(e.target==dlg)dlg.close()};
+ const say=t=>$('.msg').textContent=t,die=Die($('#die'));
  const ui=pending=>{$('.track').innerHTML=Array.from({length:11},(_,i)=>`<b class="${i+1==round&&!over?'now':''}">${i+1}: ${rolls[i]||'·'}<br>${STOP[i+1]?'stop '+STOP[i+1]:'play'}</b>`).join('');
-  $('#die').innerHTML=over?'':pending?`Roll ${pending} ${icon(pending-1)}<button class="btn" id="pass" ${bd.fits(pending-1)?'disabled':''}>Pass</button>`:`<button class="btn alt" id="r">Roll die</button>${old?'':`<select id="cl" aria-label="Class roll"><option value="">Class roll</option>${[1,2,3,4,5,6].map(n=>`<option>${n}</option>`).join('')}</select>`}`;
-  if($('#r'))$('#r').onclick=()=>take(old?old.rolls[round-1]||roll():roll());if($('#cl'))$('#cl').onchange=e=>take(+e.target.value);if($('#pass'))$('#pass').onclick=()=>{bd.set(null);step('You passed.')}};
+  $('#info').innerHTML=pending&&!over?`<p>Roll ${pending} ${icon(pending-1)}</p><button class="btn" id="pass" ${bd.fits(pending-1)?'disabled':''}>Pass</button>`:'';
+  if(over)die.hide();else if(pending)die.off();else die.on(take);
+  if($('#pass'))$('#pass').onclick=()=>{bd.set(null);step('You passed.')}};
  const take=n=>{rolls[round-1]=n;if(STOP[round]==n)return end('The wolf is here! Do not draw that fence.');bd.set(n-1);ui(n);say(bd.fits(n-1)?'Drag or tap the field. Turn, then place.':'This fence fits nowhere. Press Pass.')};
  const step=t=>{if(round==11)return end('Round 11 done.');round++;ui();say(t+' Round '+round+'.')};
- const end=t=>{over=true;bd.set(null);ui();const n=bd.safe().length;say(t);
-  $('#end').innerHTML=`<div class="panel mid"><h2>${n} safe sheep, ${points(n)} points</h2>${old?`<p>First score ${old.score}. New score ${points(n)}.</p>`:''}<p>Compare with your partner. Same numbers on the die? Same places for the fences? Find a sheep only one of you protected.</p><textarea aria-label="What did you do differently?" placeholder="What did you do differently? Does this game need luck, planning or both?"></textarea></div>`;
-  if(!old)try{localStorage.setItem('sheep13',JSON.stringify({rolls,score:points(n),fences:bd.fences}))}catch(e){}};
- const bd=Board($('#bd'),{...BIG,ghost:old?old.fences:[]},(x,r)=>r=='bad'?say(BAD):step('Fence placed.'));
+ const end=t=>{over=true;bd.lit=[];bd.set(null);ui();say(t);
+  const safe=bd.safe(),box=$('#score');let k=0;
+  box.innerHTML=`<div class="card"><h2>Counting sheep</h2><div class="total">0</div><div>points</div><ol></ol></div>`;
+  const finish=()=>{clearInterval(timer);$('h2',box).textContent=`${safe.length} safe sheep`;
+   $('#end').innerHTML=`<div class="panel mid"><h2>${safe.length} safe sheep, ${points(safe.length)} points</h2><p>Compare with your partner. Same numbers on the die? Same places for the fences? Find a sheep only one of you protected.</p><textarea aria-label="What did you do differently?" placeholder="What did you do differently? Does this game need luck, planning or both?"></textarea></div>`};
+  if(!safe.length)return finish();
+  timer=setInterval(()=>{if(!box.isConnected)return clearInterval(timer);bd.lit.push(safe[k]);k++;bd.draw();
+   $('.total',box).textContent=points(k);$('ol',box).insertAdjacentHTML('beforeend',`<li>+${points(k)-points(k-1)} → ${points(k)}</li>`);
+   if(k==safe.length)finish()},800)};
+ const bd=Board($('#bd'),BIG,(x,r)=>r=='bad'?say(BAD):step('Fence placed.'));
  const note=$('#bd svg');note.addEventListener('click',e=>{const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(note.getScreenCTM().inverse());if(bd.n==null&&Math.floor(p.x/50)==5&&Math.floor(p.y/50)==1)say('This sheep has a bush in the way, so it cannot be made safe.')});ui()},
-field(){const F={w:7,h:8,sheep:[],bush:[]},Q=[1,1,2,5,3,4,6];let mode='sheep',i=-1;
- M.innerHTML=`<h2>Make your own field</h2><p>Put in 13 sheep and 4 bushes. Keep bushes off sheep squares. Then test seven rolls.</p><div class="mid"><button class="btn on">Sheep</button><button class="btn">Bush</button><button class="btn alt">Test the field</button><a class="btn" href="#lab" id="bk">Back</a></div><p class="msg" aria-live="polite">Tap a square.</p><div id="die" class="mid"></div><div id="bd"></div>`;
- const[s,u,go]=$$('main>.mid button'),say=t=>$('.msg').textContent=t,set=m=>{mode=m;s.classList.toggle('on',m=='sheep');u.classList.toggle('on',m=='bush');say(m=='sheep'?'Tap a square.':'Tap near an edge.')};
+field(n=7){const[NS,NB]=FIELD[n],F={w:n,h:n,sheep:[],bush:[]};let mode='sheep',i=-1,bd,die;
+ M.innerHTML=`<h2>Make your own field</h2><p>Choose a size. Put in ${NS} sheep and ${NB} bush${NB>1?'es':''}. Keep bushes off sheep squares. Then test seven rolls.</p><div class="mid"><label>Grid: <b>${n} × ${n}</b><br><input type="range" id="size" min="3" max="8" value="${n}"></label></div><div class="mid"><button class="btn on">Sheep</button><button class="btn">Bush</button><button class="btn alt">Test the field</button><a class="btn" href="#lab" id="bk">Back</a></div><p class="msg" aria-live="polite">Tap a square.</p><div class="play"><div id="bd"></div><aside class="side mid" hidden><div id="die"></div><div id="info"></div></aside></div>`;
+ const[s,u,go]=$$('main>.mid button'),size=$('#size'),say=t=>$('.msg').textContent=t,set=m=>{mode=m;s.classList.toggle('on',m=='sheep');u.classList.toggle('on',m=='bush');say(m=='sheep'?'Tap a square.':'Tap near an edge.')};
+ size.onchange=()=>{P.field(+size.value);$('#size').focus()};
  s.onclick=()=>set('sheep');u.onclick=()=>set('bush');$('#bk').onclick=()=>P.lab();
- const next=b=>{if(++i==7){$('#die').innerHTML='';b.set(null);return say(`${b.safe().length} sheep safe. Which two sheep would you move to make it harder? Why?`)}const n=Q[i]-1;b.set(n);$('#die').innerHTML=`Fence ${i+1} of 7: ${icon(n)}<button class="btn" ${b.fits(n)?'disabled':''}>Pass</button>`;$('#die button').onclick=()=>next(b)};
+ const next=b=>{if(++i==7){$('#info').innerHTML='';die.hide();b.set(null);return say(`${b.safe().length} sheep safe. Which two sheep would you move to make it harder? Why?`)}b.set(null);$('#info').innerHTML=`<p>Fence ${i+1} of 7. Press Roll.</p>`;
+  die.on(v=>{b.set(v-1);$('#info').innerHTML=`<p>Fence ${i+1} of 7: ${icon(v-1)}</p><button class="btn" ${b.fits(v-1)?'disabled':''}>Pass</button>`;$('#info button').onclick=()=>next(b);say(b.fits(v-1)?'Drag or tap, turn, then place.':'This fence fits nowhere. Press Pass.')})};
  F.tap=(p,b)=>{if(i>=0)return false;
-  const x=p.x/50,y=p.y/50,cx=Math.floor(x),cy=Math.floor(y);if(x<-.2||y<-.2||x>7.2||y>8.2)return;
-  if(mode=='sheep'){const k=b.sheep.findIndex(a=>a+''==[cx,cy]+'');if(k>=0)b.sheep.splice(k,1);else if(cx>=0&&cx<7&&cy>=0&&cy<8&&b.sheep.length<13){if(sq(cx,cy).some(e=>b.bush.includes(e)))return say('A bush is on that square. Choose another.');b.sheep.push([cx,cy])}}
-  else{const vx=Math.abs(x-Math.round(x))<Math.abs(y-Math.round(y)),e=bkey(vx?`v ${Math.round(x)} ${Math.max(0,Math.min(7,cy))}`:`h ${Math.max(0,Math.min(6,cx))} ${Math.round(y)}`),k=b.bush.indexOf(e);if(k>=0)b.bush.splice(k,1);else if(b.sheep.some(a=>sq(...a).includes(e)))return say('That edge belongs to a sheep square.');else if(b.bush.length<4)b.bush.push(e)}
-  b.draw();say(`Sheep ${b.sheep.length} of 13. Bushes ${b.bush.length} of 4.`)};
- const bd=Board($('#bd'),F,(b,r)=>r=='bad'?say(BAD):next(b));
- go.onclick=()=>{if(bd.sheep.length<13||bd.bush.length<4)return say(`Add more first: sheep ${bd.sheep.length}/13, bushes ${bd.bush.length}/4.`);s.disabled=u.disabled=go.disabled=true;say('Drag or tap, turn, then place.');next(bd)}},
+  const x=p.x/50,y=p.y/50,cx=Math.floor(x),cy=Math.floor(y),cl=(v,m)=>Math.max(0,Math.min(m,v));if(x<-.2||y<-.2||x>n+.2||y>n+.2)return;
+  if(mode=='sheep'){const k=b.sheep.findIndex(a=>a+''==[cx,cy]+'');if(k>=0)b.sheep.splice(k,1);else if(cx>=0&&cx<n&&cy>=0&&cy<n&&b.sheep.length<NS){if(sq(cx,cy).some(e=>b.bush.includes(e)))return say('A bush is on that square. Choose another.');b.sheep.push([cx,cy])}}
+  else{const vx=Math.abs(x-Math.round(x))<Math.abs(y-Math.round(y)),e=bkey(vx?`v ${Math.round(x)} ${cl(cy,n-1)}`:`h ${cl(cx,n-1)} ${Math.round(y)}`),k=b.bush.indexOf(e);if(k>=0)b.bush.splice(k,1);else if(b.sheep.some(a=>sq(...a).includes(e)))return say('That edge belongs to a sheep square.');else if(b.bush.length<NB)b.bush.push(e)}
+  b.draw();say(`Sheep ${b.sheep.length} of ${NS}. Bushes ${b.bush.length} of ${NB}.`)};
+ bd=Board($('#bd'),F,(b,r)=>r=='bad'?say(BAD):next(b));
+ go.onclick=()=>{if(bd.sheep.length<NS||bd.bush.length<NB)return say(`Add more first: sheep ${bd.sheep.length}/${NS}, bushes ${bd.bush.length}/${NB}.`);s.disabled=u.disabled=go.disabled=size.disabled=true;$('.side').hidden=false;die=Die($('#die'));say('Press Roll.');next(bd)}},
 quiz(i=0,score=0){
  if(i==10){M.innerHTML=`<div class="panel mid">${sheep(0,0)&&wolf}<h2>You scored ${score} out of 10</h2><p>${score>7?'Great fence planning!':'Read the Learn pages, then try again.'}</p><button class="btn alt">Try again</button></div>`;return $('main button').onclick=()=>P.quiz()}
  const pic=t=>icon(0,t);
@@ -116,5 +138,8 @@ quiz(i=0,score=0){
  $('#n').onclick=()=>P.quiz(i+1,score)},
 downloads(){M.innerHTML=`<div class="panel mid"><h2>Downloads</h2>${[['fill-in-pages','Fill-in pages'],['game-board','Game board'],['own-field','Make your own field']].map(f=>`<a class="btn" download href="13-sheep-${f[0]}.pdf">${f[1]} (PDF)</a>`).join('')}</div>`}};
 $('nav').innerHTML=TABS.map(t=>`<a href="#${t[0]}">${t[1]}</a>`).join('');
-function go(){clearInterval(timer);const h=P[location.hash.slice(1)]&&TABS.some(t=>'#'+t[0]==location.hash)?location.hash.slice(1):'home';$$('nav a').forEach(a=>a.classList.toggle('on',a.hash=='#'+h));M.innerHTML='';P[h]();scrollTo(0,0)}
+const menu=$('.menu'),openMenu=o=>{$('nav').classList.toggle('open',o);menu.setAttribute('aria-expanded',o);menu.textContent=o?'Close':'Menu'};
+menu.onclick=()=>openMenu(!$('nav').classList.contains('open'));
+$('nav').onclick=e=>{if(e.target.closest('a'))openMenu(false)};
+function go(){openMenu(false);clearInterval(timer);const h=P[location.hash.slice(1)]&&TABS.some(t=>'#'+t[0]==location.hash)?location.hash.slice(1):'home';$$('nav a').forEach(a=>a.classList.toggle('on',a.hash=='#'+h));M.innerHTML='';P[h]();scrollTo(0,0)}
 onhashchange=go;go();
